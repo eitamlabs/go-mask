@@ -34,11 +34,8 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain)"
 
-      - name: vet
-        run: go vet ./...
-
-      - name: build with cgo off
-        run: CGO_ENABLED=0 go build ./...
+      - name: Makefile gates
+        run: make source fmt pure vet build test
 
       - name: cross-compile supported platforms
         run: |
@@ -48,6 +45,7 @@ jobs:
           GOOS=darwin GOARCH=arm64 go vet ./...
 
       - name: test with race and coverage
+        # This is make race plus the coverage profile.
         run: go test -race -count=1 -coverprofile=coverage.out ./...
 
       - name: upload coverage
@@ -59,6 +57,8 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
+    env:
+      LINT_PIN: "2.8.0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,10 +69,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: verify linter pin
+        run: make lint-pin EXPECTED=${{ env.LINT_PIN }}
+
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.8.0
+          version: v${{ env.LINT_PIN }}
           only-new-issues: true
 
   vulncheck:
