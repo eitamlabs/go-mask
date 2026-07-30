@@ -44,7 +44,7 @@ race:
 
 lint:
 	@output="$$( "$(LINT)" version 2>/dev/null )"; status=$$?; found="<unavailable>"; \
-	if [[ "$$output" =~ (^|[[:space:]])v?([0-9]+\.[0-9]+\.[0-9]+)([[:space:]]|$$) ]]; then found="$${BASH_REMATCH[2]}"; fi; \
+	if [[ "$$output" =~ has[[:space:]]+version[[:space:]]+v?([0-9]+\.[0-9]+\.[0-9]+) ]]; then found="$${BASH_REMATCH[1]}"; fi; \
 	if (( status != 0 )) || [[ "$$found" != "$(LINT_PIN)" ]]; then printf 'lint: expected golangci-lint %s, found %s\n' "$(LINT_PIN)" "$$found" >&2; exit 1; fi; \
 	"$(LINT)" run
 
