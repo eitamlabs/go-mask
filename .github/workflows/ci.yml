@@ -37,6 +37,9 @@ jobs:
       - name: Makefile gates
         run: make source fmt pure vet build test
 
+      - name: falsify the gates
+        run: make falsify
+
       - name: cross-compile supported platforms
         run: |
           GOOS=windows go build ./...

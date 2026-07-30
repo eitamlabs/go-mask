@@ -1,0 +1,239 @@
+#!/bin/bash
+# Falsify the Makefile gates in disposable drive-mapped scratch directories.
+# Inputs are REPO, GO, GOFMT, LINT, MAKE, and FALSIFY_PARENT.
+shopt -s nullglob
+REPO="${REPO:-$PWD}"
+GO="${GO:-go}"
+GOFMT="${GOFMT:-}"
+LINT="${LINT:-golangci-lint}"
+MAKE="${MAKE:-make}"
+FALSIFY_PARENT="${FALSIFY_PARENT:-..}"
+total=18
+passed=0
+dirs=()
+summary() {
+	printf 'falsify: %d/%d gates falsified\n' "$passed" "$total"
+}
+fatal() {
+	printf '%s\n' "$1" >&2
+	summary
+	exit 2
+}
+REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" ||
+	fatal "falsify: cannot resolve repository path"
+FALSIFY_PARENT="$(cd "$FALSIFY_PARENT" 2>/dev/null && pwd -P)" ||
+	fatal "falsify: cannot resolve scratch parent"
+root_go=("$REPO"/*.go)
+(( ${#root_go[@]} > 0 )) ||
+	fatal "falsify: no root Go files"
+cleanup() {
+	trap '' INT TERM
+	local dir
+	for dir in "${dirs[@]}"; do
+		[[ -n "$dir" ]] && rm -rf -- "$dir"
+	done
+}
+trap cleanup EXIT
+trap 'cleanup; trap - EXIT; exit 130' INT
+trap 'cleanup; trap - EXIT; exit 143' TERM
+inside_repo() {
+	[[ "$1" == "$REPO" || "$1" == "$REPO/"* ]]
+}
+inside_repo "$FALSIFY_PARENT" &&
+	fatal "falsify: scratch dir parent $FALSIFY_PARENT is inside the worktree"
+new_case() {
+	local name="$1" scratch resolved
+	scratch="$(mktemp -d "$FALSIFY_PARENT/go-mask-falsify.$name.XXXXXX")" ||
+		fatal "falsify: mktemp failed for $name"
+	dirs+=("$scratch")
+	resolved="$(cd "$scratch" && pwd -P)" ||
+		fatal "falsify: cannot resolve scratch dir $scratch"
+	inside_repo "$resolved" &&
+		fatal "$name: scratch dir $resolved is inside the worktree"
+	cp "$REPO/go.mod" "${root_go[@]}" "$resolved/" ||
+		fatal "falsify: could not populate scratch dir $resolved"
+	CASE_DIR="$resolved"
+}
+recipe() {
+	local dir="$1" target="$2"
+	shift 2
+	"$MAKE" --no-print-directory -C "$dir" -f "$REPO/Makefile" "$target" \
+		GO="$GO" GOFMT="$GOFMT" LINT="$LINT" "$@" 2>&1
+}
+write_lint_shim() {
+	local dir="$1" kind="$2"
+	mkdir -p "$dir/lintshim"
+	cat > "$dir/lintshim/golangci-lint" <<EOF
+#!/bin/bash
+kind='$kind'
+if [[ "\${1-}" == version ]]; then
+	case "\$kind" in
+	good|run-fail) echo 'golangci-lint has version 2.8.0 built with go1.26' ;;
+	wrong) echo 'golangci-lint has version 2.12.2 built with go1.26' ;;
+	stderr-decoy) echo 'has version 2.8.0' >&2; echo 'has version 2.12.2' ;;
+	stdout-decoy) echo 'note has version 2.8.0'; echo 'golangci-lint has version 2.12.2' ;;
+	sameline-decoy) echo 'has version 2.8.0 x, has version 2.12.2 y' ;;
+	exit3) echo 'golangci-lint has version 2.8.0'; exit 3 ;;
+	esac
+	exit 0
+fi
+if [[ "\${1-}" == run && "\$kind" == run-fail ]]; then
+	echo 'lint-run sentinel: run failure propagated' >&2
+	exit 7
+fi
+exit 0
+EOF
+	chmod +x "$dir/lintshim/golangci-lint"
+}
+write_toolshim() {
+	local dir="$1"
+	mkdir -p "$dir/toolshim"
+	cat > "$dir/toolshim/go" <<EOF
+#!/bin/bash
+if [[ "\${1-}" == list && "\${2-}" == -f ]]; then
+	printf '%s\n' '$dir/doc.go'
+elif [[ "\${1-}" == list ]]; then
+	echo 'github.com/eitamlabs/go-mask'
+fi
+EOF
+	cat > "$dir/toolshim/gofmt" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+	chmod +x "$dir/toolshim/go" "$dir/toolshim/gofmt"
+}
+setup_case() {
+	local name="$1" dir="$2"
+	case_args=()
+	case "$name" in
+	gofmt-sibling)
+		write_toolshim "$dir"
+		case_args=("GO=$dir/toolshim/go" "GOFMT=")
+		;;
+	lint-wrong-version|lint-stderr-decoy|lint-stdout-decoy|lint-sameline-decoy|lint-absent|lint-exit-status|lint-run)
+		write_lint_shim "$dir" good
+		case_args=("LINT=$dir/lintshim/golangci-lint")
+		;;
+	lint-pin)
+		case_args=("EXPECTED=2.8.0")
+		;;
+	check-fmt)
+		write_lint_shim "$dir" good
+		case_args=("GOFMT=" "LINT=$dir/lintshim/golangci-lint")
+		;;
+	esac
+}
+mutate() {
+	local name="$1" dir="$2"
+	mutated_args=()
+	case "$name" in
+	source|vacuous) rm "$dir/doc.go" ;;
+	fmt|check-fmt) sed -i 's/^package mask$/package	mask/' "$dir/doc.go" ;;
+	gofmt-sibling)
+		cat > "$dir/toolshim/gofmt" <<EOF
+#!/bin/bash
+echo '$dir/doc.go'
+EOF
+		chmod +x "$dir/toolshim/gofmt"
+		;;
+	vet) printf '\nimport "fmt"\nfunc falsifyVet() { fmt.Sprintf("%%d", "no") }\n' >> "$dir/doc.go" ;;
+	build) printf '\nfunc falsifyBuild() {\n' >> "$dir/doc.go" ;;
+	test)
+		cat > "$dir/falsify_test.go" <<'EOF'
+package mask
+import "testing"
+func TestFalsified(t *testing.T) { t.Fatal("falsified") }
+EOF
+		;;
+	pure) printf 'package mask\nimport "C"\n' > "$dir/falsify_cgo.go" ;;
+	lint-wrong-version) write_lint_shim "$dir" wrong ;;
+	lint-stderr-decoy) write_lint_shim "$dir" stderr-decoy ;;
+	lint-stdout-decoy) write_lint_shim "$dir" stdout-decoy ;;
+	lint-sameline-decoy) write_lint_shim "$dir" sameline-decoy ;;
+	lint-absent) mutated_args=("LINT=$dir/does-not-exist") ;;
+	lint-exit-status) write_lint_shim "$dir" exit3 ;;
+	lint-run) write_lint_shim "$dir" run-fail ;;
+	lint-pin) mutated_args=("EXPECTED=9.9.9") ;;
+	fmt-scope)
+		mkdir "$dir/_ignored"
+		printf 'package ignored\nfunc broken( {\n' > "$dir/_ignored/bad.go"
+		;;
+	esac
+}
+restore() {
+	local name="$1" dir="$2"
+	case "$name" in
+	source|vacuous|fmt|vet|build|check-fmt) cp "${root_go[@]}" "$dir/" ;;
+	gofmt-sibling) write_toolshim "$dir" ;;
+	test) rm "$dir/falsify_test.go" ;;
+	pure) rm "$dir/falsify_cgo.go" ;;
+	lint-wrong-version|lint-stderr-decoy|lint-stdout-decoy|lint-sameline-decoy|lint-exit-status|lint-run)
+		write_lint_shim "$dir" good
+		;;
+	fmt-scope) rm -rf -- "$dir/_ignored" ;;
+	esac
+}
+run_case() {
+	local name="$1" target="$2" expected="$3" dir clean_output mutated_output recovered_output
+	local clean_status mutated_status recovered_status
+	new_case "$name"; dir="$CASE_DIR"; setup_case "$name" "$dir"
+	clean_output="$(recipe "$dir" "$target" "${case_args[@]}")"; clean_status=$?
+	mutate "$name" "$dir"
+	mutated_output="$(recipe "$dir" "$target" "${case_args[@]}" "${mutated_args[@]}")"; mutated_status=$?
+	restore "$name" "$dir"
+	recovered_output="$(recipe "$dir" "$target" "${case_args[@]}")"; recovered_status=$?
+	if (( clean_status != 0 )); then
+		printf '%s: clean state did not pass (exit %d)\n%s\n' "$name" "$clean_status" "$clean_output"
+	elif (( mutated_status == 0 )); then
+		printf '%s: check passed with mutation present\n%s\n' "$name" "$mutated_output"
+	elif [[ "$mutated_output" != *"$expected"* ]]; then
+		printf '%s: failed for the wrong reason (exit %d)\n%s\n' "$name" "$mutated_status" "$mutated_output"
+	elif (( recovered_status != 0 )); then
+		printf '%s: did not recover (exit %d)\n%s\n' "$name" "$recovered_status" "$recovered_output"
+	else
+		((passed += 1))
+		printf '%s: clean=%d\n%s: mutated=%d matched "%s"\n%s: recovered=%d\n' \
+			"$name" "$clean_status" "$name" "$mutated_status" "$expected" "$name" "$recovered_status"
+		fi
+}
+run_pass_case() {
+	local name="$1" target="$2" dir clean_output mutated_output recovered_output
+	local clean_status mutated_status recovered_status
+	new_case "$name"; dir="$CASE_DIR"; setup_case "$name" "$dir"
+	clean_output="$(recipe "$dir" "$target" "${case_args[@]}")"; clean_status=$?
+	mutate "$name" "$dir"
+	mutated_output="$(recipe "$dir" "$target" "${case_args[@]}")"; mutated_status=$?
+	restore "$name" "$dir"
+	recovered_output="$(recipe "$dir" "$target" "${case_args[@]}")"; recovered_status=$?
+	if (( clean_status != 0 )); then
+		printf '%s: clean state did not pass (exit %d)\n%s\n' "$name" "$clean_status" "$clean_output"
+	elif (( mutated_status != 0 )); then
+		printf '%s: ignored file affected fmt (exit %d)\n%s\n' "$name" "$mutated_status" "$mutated_output"
+	elif (( recovered_status != 0 )); then
+		printf '%s: did not recover (exit %d)\n%s\n' "$name" "$recovered_status" "$recovered_output"
+	else
+		((passed += 1))
+		printf '%s: clean=%d\n%s: mutated=%d ignored file excluded\n%s: recovered=%d\n' \
+			"$name" "$clean_status" "$name" "$mutated_status" "$name" "$recovered_status"
+		fi
+}
+run_case source source "source: no Go packages found"
+run_case vacuous fmt "source: no Go packages found"
+run_case fmt fmt "fmt: files need formatting"
+run_case gofmt-sibling fmt "fmt: files need formatting"
+run_case vet vet "wrong type string"
+run_case build build "syntax error"
+run_case test test "--- FAIL: TestFalsified"
+run_case pure pure "pure: cgo files found"
+run_case lint-wrong-version lint "expected golangci-lint 2.8.0, found 2.12.2"
+run_case lint-stderr-decoy lint "expected golangci-lint 2.8.0, found 2.12.2"
+run_case lint-stdout-decoy lint "lint: expected one version string, found 2"
+run_case lint-sameline-decoy lint "lint: expected one version string, found 2"
+run_case lint-absent lint "lint: version probe exited 127"
+run_case lint-exit-status lint "lint: version probe exited 3"
+run_case lint-run lint "lint-run sentinel: run failure propagated"
+run_case lint-pin lint-pin "lint-pin: expected 9.9.9, Makefile pins 2.8.0"
+run_case check-fmt check "fmt: files need formatting"
+run_pass_case fmt-scope fmt
+summary
+(( passed == total ))
