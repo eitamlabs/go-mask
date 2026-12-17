@@ -4,26 +4,54 @@
 
 # go-mask
 
-Point at a thing. Get a mask, an observation, and the means to keep both as the thing moves.
-
-No object detector, anywhere. Because you point, nothing has to recognise. One point and one box
-become colour cues, a GPU region plan, a cleaned-up mask, a timestamped observation, and the
-per-frame quantities to follow it: first moments and a correlation-based shift.
-
-Pure Go. `CGO_ENABLED=0`, no `import "C"`, ever. The GPU work reaches the NVIDIA driver through
-gocudrv, which binds the CUDA Driver API with purego and `dlopen`.
+Point at a part and give it a box. The picker samples the part and its background.
+The CUDA mask uses those colours to separate the part from its surroundings.
 
 ## Status
 
-No functionality yet, on purpose. The code runs today inside a private application under
-`internal/`, where no other module can import it. The gate for moving it here is two consumers
-compiling against it, never anticipation. The second does not exist yet, so this repository is a
-bookmark.
+GoSketch and Flux now need the same region picker and mask. Both are available here.
+The picker runs on the CPU. The mask runs on an NVIDIA GPU through `go-cudakit`
+and `gocudrv`. Tracking and observations still belong to the calling application.
 
-## Dependencies
+## Pick a region and run a mask
 
-`go-video` for frames, `go-cudakit` for CUDA plumbing, nothing else. Needs an NVIDIA GPU and a
-driver; no CUDA toolkit, because the PTX ships precompiled.
+Use a zero-origin `*image.NRGBA` with straight RGBA8 pixels. Row padding is fine.
+Supply one or more half-open boxes in source coordinates. The smallest box containing
+the seed wins. A tie or an empty sample returns an error and no region.
+
+```go
+region, err := (pick.RegionPicker{}).Pick(src, seed, boxes)
+if err != nil {
+    return mask.Result{}, err
+}
+return mask.RunRGBA(ctx, worker, mask.Request{
+    FrameID: frameID,
+    Source:  src,
+    Region:  region,
+})
+```
+
+Import `github.com/eitamlabs/go-mask` and `github.com/eitamlabs/go-mask/pick`.
+Create the worker once with `cudakit.NewWorker(ctx, 0)` and close it after the last call.
+Keep the source unchanged between picking and masking. Weak hues use background
+contrast. A transparent seed returns `mask.ErrOccludedSeed`.
+
+The result carries the frame ID, the source box and an owned alpha slice.
+Each row has `Box.Dx()` bytes, starting at the top left of the box.
+
+## Checks
+
+Build and test with `CGO_ENABLED=0`. The embedded PTX needs an NVIDIA driver at
+runtime. No CUDA toolkit is required. Ordinary tests run without a GPU.
+
+```sh
+go test ./...
+go test -tags cuda_integration -v ./... -run TestMaskParity
+```
+
+The hardware test compares every alpha byte with the test reference. The tolerance
+is zero for the dark can, stripe, clipped crop and unfiltered crop. The occluded
+seed must return no mask.
 
 ## License
 

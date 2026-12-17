@@ -6,7 +6,7 @@ GOFMT ?= gofmt
 LINT := golangci-lint
 PKGS ?= ./...
 FMT_PATH ?= .
-override LINT_PIN := 2.8.0
+override LINT_PIN := 2.16.0
 
 .DEFAULT_GOAL := check
 .NOTPARALLEL:

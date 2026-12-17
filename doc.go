@@ -1,4 +1,2 @@
-// Package mask points at a thing and keeps a mask on it as it moves.
-//
-// Empty on purpose: the code moves here once a second consumer compiles.
+// Package mask computes CUDA alpha masks for regions selected by pick.
 package mask
