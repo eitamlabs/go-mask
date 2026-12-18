@@ -7,6 +7,25 @@
 Point at a part and give it a box. The picker samples the part and its background.
 The CUDA mask uses those colours to separate the part from its surroundings.
 
+## On my bench
+
+I took a photo of my bench and ran `mask.Propose` once on the whole frame.
+I got 10 proposals. I drew each box and its mask outline in the same colour.
+
+![Ten numbered boxes and mask outlines on my bench](docs/bench/proposals.png)
+
+Look at number 5. I put two LEDs there and got one mask back.
+Touching objects can merge. The numbers just tell me which proposal I'm
+looking at. Go-mask doesn't know what the parts are.
+
+I used this command from the repo root. It needs CUDA.
+
+```sh
+go run ./examples/bench -image testdata/phone-01-clutter.jpg -out docs/bench
+```
+
+It also writes [just the masks](docs/bench/masks.png).
+
 ## Requirements
 
 CUDA is required for masks, whole-frame proposals and patch tracking. These
