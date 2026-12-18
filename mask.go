@@ -37,6 +37,23 @@ var ErrOccludedSeed = errors.New("mask: seed is not visible")
 // RunRGBA borrows the source and worker until it returns. The caller owns
 // the worker and can reuse it for other operations.
 func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
+	return runRGBA(ctx, worker, req, nil)
+}
+
+// RunDebug returns the same mask as RunRGBA plus the CUDA material support
+// before closing and feathering. Each pixel of the owned, zero-origin map is
+// the mean of a 4x4 tile starting at Box.Min, clipped at the right and bottom.
+// Values range from 0 (background) to 255 (full support).
+func (req Request) RunDebug(ctx context.Context, worker Worker) (Result, *image.Gray, error) {
+	var support image.Gray
+	result, err := runRGBA(ctx, worker, req, &support)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	return result, &support, nil
+}
+
+func runRGBA(ctx context.Context, worker Worker, req Request, support *image.Gray) (Result, error) {
 	if ctx == nil {
 		return Result{}, errors.New("mask: context required")
 	}
@@ -73,7 +90,10 @@ func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
 			return err
 		}
 		alpha = make([]byte, box.Dx()*box.Dy())
-		return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha)
+		if support != nil {
+			*support = *image.NewGray(image.Rect(0, 0, (box.Dx()+3)/4, (box.Dy()+3)/4))
+		}
+		return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha, support)
 	})
 	if err != nil {
 		return Result{}, err

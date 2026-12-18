@@ -17,7 +17,10 @@ import (
 //go:embed kernels/materialmask.ptx
 var materialPTX []byte
 
-func runCUDA(ctx context.Context, s *cudakit.Session, bounds image.Rectangle, r pick.Region, p Params, rgba, alpha []byte) (err error) {
+//go:embed kernels/support.ptx
+var supportPTX []byte
+
+func runCUDA(ctx context.Context, s *cudakit.Session, bounds image.Rectangle, r pick.Region, p Params, rgba, alpha []byte, support *image.Gray) (err error) {
 	gpu := s.Context()
 	module, err := gpu.LoadModule(materialPTX)
 	if err != nil {
@@ -57,11 +60,30 @@ func runCUDA(ctx context.Context, s *cudakit.Session, bounds image.Rectangle, r 
 		module: module, frame: bounds, region: r, params: p,
 		input: input.DevicePtr(), output: output.DevicePtr(), a: a.DevicePtr(), b: b.DevicePtr(),
 	}
+	var tiles *cudakit.Buffer
+	if support != nil {
+		job.support, err = gpu.LoadModule(supportPTX)
+		if err != nil {
+			return fmt.Errorf("mask: load material support: %w", err)
+		}
+		defer release(&err, job.support)
+		tiles, err = s.AllocBuffer(len(support.Pix))
+		if err != nil {
+			return err
+		}
+		defer release(&err, tiles)
+		job.tiles = tiles.DevicePtr()
+	}
 	if err := job.launch(ctx, gpu); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if support != nil {
+		if err := tiles.D2H(ctx, support.Pix); err != nil {
+			return err
+		}
 	}
 	return output.D2H(ctx, alpha)
 }
@@ -71,7 +93,8 @@ func release(err *error, resource io.Closer) {
 }
 
 type schedule struct {
-	module              *cuda.Module
+	module, support     *cuda.Module
+	tiles               cudasys.CUdeviceptr
 	frame               image.Rectangle
 	region              pick.Region
 	params              Params
@@ -85,10 +108,21 @@ func (j schedule) launch(ctx context.Context, gpu *cuda.Context) (err error) {
 		return err
 	}
 	w, h := int32(j.frame.Dx()), int32(j.frame.Dy())
+	box := j.region.Box
+	if j.support != nil {
+		// Plane A holds the selected cue only until the first cleanup pass.
+		offset := box.Min.Y*j.frame.Dx() + box.Min.X
+		grid := image.Rect(0, 0, (box.Dx()+3)/4, (box.Dy()+3)/4)
+		if err := kernel(ctx, j.support, "materialSupport", grid,
+			cuda.ArgDevicePtr(j.a+cudasys.CUdeviceptr(offset)), cuda.ArgValue(w),
+			cuda.ArgValue(int32(box.Dx())), cuda.ArgValue(int32(box.Dy())), cuda.ArgDevicePtr(j.tiles)); err != nil {
+			return err
+		}
+	}
 	if j.params.CloseRadius > 0 {
 		src, dst := j.a, j.b
 		for _, name := range []string{"r8MaxH", "r8MaxV", "r8MinH", "r8MinV"} {
-			if err := j.kernel(ctx, name, j.frame,
+			if err := kernel(ctx, j.module, name, j.frame,
 				cuda.ArgDevicePtr(src), cuda.ArgValue(w), cuda.ArgDevicePtr(dst), cuda.ArgValue(w),
 				cuda.ArgValue(int32(j.params.CloseRadius)), cuda.ArgValue(w), cuda.ArgValue(h)); err != nil {
 				return err
@@ -96,8 +130,7 @@ func (j schedule) launch(ctx context.Context, gpu *cuda.Context) (err error) {
 			src, dst = dst, src
 		}
 	}
-	box := j.region.Box
-	return j.kernel(ctx, "r8Feather", box,
+	return kernel(ctx, j.module, "r8Feather", box,
 		cuda.ArgDevicePtr(j.a), cuda.ArgValue(w), cuda.ArgDevicePtr(j.output), cuda.ArgValue(int32(box.Dx())),
 		cuda.ArgValue(int32(j.params.FeatherRadius)), cuda.ArgValue(int32(box.Min.X)), cuda.ArgValue(int32(box.Min.Y)),
 		cuda.ArgValue(int32(box.Dx())), cuda.ArgValue(int32(box.Dy())), cuda.ArgValue(w), cuda.ArgValue(h))
@@ -114,7 +147,7 @@ func (j schedule) cues(ctx context.Context) error {
 		foreground, evidence = evidence, foreground
 		fgPitch, evPitch = evPitch, fgPitch
 	}
-	return j.kernel(ctx, "materialCues", box,
+	return kernel(ctx, j.module, "materialCues", box,
 		cuda.ArgDevicePtr(j.input), cuda.ArgValue(width*4),
 		cuda.ArgDevicePtr(foreground), cuda.ArgValue(fgPitch),
 		cuda.ArgDevicePtr(j.b), cuda.ArgValue(width),
@@ -126,8 +159,8 @@ func (j schedule) cues(ctx context.Context) error {
 		cuda.ArgValue(int32(0)), cuda.ArgValue(int32(0)), cuda.ArgValue(width), cuda.ArgValue(int32(box.Dy())))
 }
 
-func (j schedule) kernel(ctx context.Context, name string, bounds image.Rectangle, args ...cuda.KernelArg) error {
-	fn, err := j.module.Function(name)
+func kernel(ctx context.Context, module *cuda.Module, name string, bounds image.Rectangle, args ...cuda.KernelArg) error {
+	fn, err := module.Function(name)
 	if err != nil {
 		return fmt.Errorf("mask: find %s: %w", name, err)
 	}

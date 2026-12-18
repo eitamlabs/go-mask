@@ -38,6 +38,14 @@ contrast. A transparent seed returns `mask.ErrOccludedSeed`.
 The result carries the frame ID, the source box and an owned alpha slice.
 Each row has `Box.Dx()` bytes, starting at the top left of the box.
 
+For inspection, `RegionPicker.PickDebug` accepts a callback with each box,
+its score and a rejection reason. An empty reason marks the winner. The
+score is the smallest eligible area divided by the box area, so a tie can
+score 1 without winning. Ineligible boxes score 0. `req.RunDebug(ctx, worker)`
+returns the same result plus a grayscale map of raw CUDA material support
+before cleanup. Each byte averages a 4 by 4 tile from the crop origin, with
+partial tiles at the edges. Ordinary calls skip both diagnostics.
+
 ## Track a box between frames
 
 Pass the previous box and two equal-sized frames to the same worker. Keep both
@@ -81,7 +89,7 @@ go test -tags cuda_integration -v ./... -run TestShiftParity
 The mask test compares every alpha byte with the test reference. The tolerance
 is zero for the dark can, stripe, clipped crop and unfiltered crop. The occluded
 seed must return no mask. The shift test checks translations, confidence and
-rejections against the Go reference. The shift PTX was built with NVRTC 12.6.85
+rejections against the Go reference. The shift and support PTX were built with NVRTC 12.6.85
 using `--gpu-architecture=compute_75 --fmad=false`.
 
 ## License
