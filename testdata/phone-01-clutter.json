@@ -1,0 +1,18 @@
+{
+  "image": "phone-01-clutter.jpg",
+  "source": "phone photo, 1600x900 in the camera's landscape orientation",
+  "note": "Approximate hand-marked boxes in fixture pixels [left, top, right, bottom]. Rotated 90 degrees counterclockwise from 2268x4032 and scaled by 1600/4032.",
+  "objects": [
+    {"kind": "capacitor", "relation": "part", "marking": "100uF 50V 105C", "box": [508, 512, 575, 613]},
+    {"kind": "capacitor", "relation": "part", "marking": "100uF 50V", "polarity_stripe": true, "box": [649, 577, 761, 695]},
+    {"kind": "capacitor", "relation": "part", "marking": "100uF 50V", "polarity_stripe": true, "box": [925, 555, 1012, 670]},
+    {"kind": "capacitor", "relation": "part", "marking": "Hynca ZP 10uF 50V (value confirmed by eitam; print not readable in this photo)", "box": [1115, 214, 1183, 316]},
+    {"kind": "led", "relation": "part", "colour": "red", "box": [643, 276, 696, 344]},
+    {"kind": "led", "relation": "part", "colour": "blue", "box": [702, 276, 776, 332]},
+    {"kind": "not_related", "what": "scissors", "box": [214, 6, 599, 900]},
+    {"kind": "not_related", "what": "orange plastic box", "box": [540, 748, 882, 900]},
+    {"kind": "not_related", "what": "blue fabric case", "box": [869, 279, 1600, 900]},
+    {"kind": "not_related", "what": "white cable", "box": [0, 0, 460, 478]},
+    {"kind": "not_related", "what": "loose bent wire offcut", "box": [1198, 481, 1316, 568]}
+  ]
+}

@@ -118,7 +118,11 @@ func TestMaskWorkerBoundary(t *testing.T) {
 		err    error
 	}{
 		{"nil context", nil, finished, nil},
-		{"nil worker", t.Context(), nil, nil},
+		{"nil worker", t.Context(), nil, ErrNoCUDA},
+		{"typed nil worker", t.Context(), (*cudakit.Worker)(nil), ErrNoCUDA},
+		{"no device", t.Context(), workerFunc(func(_ context.Context, job func(*cudakit.Session) error) error {
+			return job(&cudakit.Session{})
+		}), ErrNoCUDA},
 		{"cancelled on return", ctx, finished, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,6 +130,12 @@ func TestMaskWorkerBoundary(t *testing.T) {
 			if err == nil || tc.err != nil && !errors.Is(err, tc.err) ||
 				got.Alpha != nil || got.FrameID != "" || got.Box != (image.Rectangle{}) {
 				t.Fatalf("got %+v, %v", got, err)
+			}
+			if tc.err == ErrNoCUDA {
+				debug, support, err := req.RunDebug(tc.ctx, tc.worker)
+				if !errors.Is(err, ErrNoCUDA) || debug.Alpha != nil || support != nil {
+					t.Fatalf("debug returned %+v, %v, %v", debug, support, err)
+				}
 			}
 		})
 	}

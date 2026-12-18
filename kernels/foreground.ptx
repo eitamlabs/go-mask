@@ -1,0 +1,66 @@
+// Handwritten CUDA PTX. One thread per sampled tile, matching foregroundCPU.
+// score = dot(delta,delta) + (max(delta)-min(delta))^2, in byte units.
+.version 7.0
+.target sm_75
+.address_size 64
+
+.visible .entry foreground(
+    .param .u64 src, .param .u64 dst,
+    .param .u32 width, .param .u32 height,
+    .param .u32 pitch, .param .u32 step,
+    .param .s32 red, .param .s32 green, .param .s32 blue, .param .s32 threshold
+)
+{
+    .reg .pred %p<3>;
+    .reg .b32 %r<24>;
+    .reg .b64 %rd<5>;
+
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %ctaid.y;
+    mov.u32 %r2, %tid.x;
+    mov.u32 %r3, %tid.y;
+    mad.lo.u32 %r0, %r0, 16, %r2;
+    mad.lo.u32 %r1, %r1, 16, %r3;
+    ld.param.u32 %r2, [width];
+    ld.param.u32 %r3, [height];
+    setp.ge.u32 %p0, %r0, %r2;
+    setp.ge.u32 %p1, %r1, %r3;
+    or.pred %p0, %p0, %p1;
+    @%p0 ret;
+
+    ld.param.u64 %rd0, [src];
+    ld.param.u64 %rd1, [dst];
+    ld.param.u32 %r4, [pitch];
+    ld.param.u32 %r5, [step];
+    mad.lo.u32 %r6, %r1, %r2, %r0;
+    mul.lo.u32 %r7, %r0, 4;
+    mad.lo.u32 %r7, %r1, %r4, %r7;
+    mul.wide.u32 %rd2, %r7, %r5;
+    add.u64 %rd2, %rd0, %rd2;
+    cvt.u64.u32 %rd3, %r6;
+    add.u64 %rd3, %rd1, %rd3;
+
+    ld.global.v4.u8 {%r8,%r9,%r10,%r11}, [%rd2];
+    ld.param.s32 %r12, [red];
+    ld.param.s32 %r13, [green];
+    ld.param.s32 %r14, [blue];
+    ld.param.s32 %r15, [threshold];
+    sub.s32 %r8, %r8, %r12;
+    sub.s32 %r9, %r9, %r13;
+    sub.s32 %r10, %r10, %r14;
+    max.s32 %r16, %r8, %r9;
+    max.s32 %r16, %r16, %r10;
+    min.s32 %r17, %r8, %r9;
+    min.s32 %r17, %r17, %r10;
+    sub.s32 %r16, %r16, %r17;
+    mul.lo.s32 %r18, %r16, %r16;
+    mad.lo.s32 %r18, %r8, %r8, %r18;
+    mad.lo.s32 %r18, %r9, %r9, %r18;
+    mad.lo.s32 %r18, %r10, %r10, %r18;
+    setp.gt.s32 %p0, %r18, %r15;
+    setp.ne.u32 %p1, %r11, 0;
+    and.pred %p0, %p0, %p1;
+    selp.u32 %r19, 1, 0, %p0;
+    st.global.u8 [%rd3], %r19;
+    ret;
+}
