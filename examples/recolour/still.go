@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"image"
-	"image/png"
 	"os"
 	"strings"
 
 	"github.com/eitamlabs/go-cudakit"
 	mask "github.com/eitamlabs/go-mask"
+	"github.com/eitamlabs/go-mask/examples/internal/output"
 	"github.com/eitamlabs/go-mask/pick"
 )
 
@@ -54,12 +54,12 @@ func still(ctx context.Context, path, point, bounds string, hue float64, out, al
 	if err != nil {
 		return err
 	}
-	if err := savePNG(out, dst); err != nil {
+	if err := output.WritePNG(out, dst); err != nil {
 		return err
 	}
 	if alpha != "" {
 		plane := &image.Gray{Pix: m.Alpha, Stride: m.Box.Dx(), Rect: m.Box}
-		if err := savePNG(alpha, plane); err != nil {
+		if err := output.WritePNG(alpha, plane); err != nil {
 			return err
 		}
 	}
@@ -68,7 +68,7 @@ func still(ctx context.Context, path, point, bounds string, hue float64, out, al
 		if err != nil {
 			return err
 		}
-		return savePNG(pair, preview)
+		return output.WritePNG(pair, preview)
 	}
 	return nil
 }
@@ -93,12 +93,4 @@ func paintMask(ctx context.Context, worker mask.Worker, src *image.NRGBA, seed i
 	err = launch(ctx, worker, "denoise", box.Size(), m.Alpha, [][]byte{m.Alpha, src.Pix},
 		arg(src.Rect.Dx()), arg(box.Min.X), arg(box.Min.Y))
 	return m, err
-}
-
-func savePNG(path string, img image.Image) error {
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	return errors.Join(png.Encode(f, img), f.Close())
 }

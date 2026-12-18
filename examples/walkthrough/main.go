@@ -15,6 +15,7 @@ import (
 
 	"github.com/eitamlabs/go-cudakit"
 	mask "github.com/eitamlabs/go-mask"
+	"github.com/eitamlabs/go-mask/examples/internal/output"
 	"github.com/eitamlabs/go-mask/pick"
 )
 
@@ -145,9 +146,5 @@ func edge(a *image.Gray, x, y int) bool {
 }
 
 func save(name string, img image.Image) error {
-	f, err := os.Create(filepath.Join(dir, name+".png"))
-	if err != nil {
-		return err
-	}
-	return errors.Join(png.Encode(f, img), f.Close())
+	return output.WritePNG(filepath.Join(dir, name+".png"), img)
 }
