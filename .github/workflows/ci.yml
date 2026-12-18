@@ -7,15 +7,9 @@ on:
 permissions:
   contents: read
 
-env:
-  GOPRIVATE: github.com/eitamlabs/*
-
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  GOPRIVATE: github.com/eitamlabs/*
 
 jobs:
   test:
@@ -24,21 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: verify modules
         run: go mod verify
@@ -87,21 +73,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: verify linter pin
         run: make lint-pin EXPECTED=${{ env.LINT_PIN }}
@@ -118,21 +95,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
           go-version: stable
           cache: true
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: govulncheck
         run: |

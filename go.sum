@@ -1,7 +1,7 @@
 github.com/ebitengine/purego v0.10.1 h1:dewVBCBT2GaMu1SrNTYxQhgQBethzfhiwvZiLGP/qyY=
 github.com/ebitengine/purego v0.10.1/go.mod h1:iIjxzd6CiRiOG0UyXP+V1+jWqUXVjPKLAI0mRfJZTmQ=
-github.com/eitamlabs/go-cudakit v0.0.0-20260730141351-973b396b132a h1:RDLolihbxlrx+Idvp5xJRQspmT3uIbnOPyZ24UQdB+Q=
-github.com/eitamlabs/go-cudakit v0.0.0-20260730141351-973b396b132a/go.mod h1:CL1v6asesu87tMCuhU+nbSQ6tjHirlRX0ZunMhIF/H8=
+github.com/eitamlabs/go-cudakit v0.0.0-20261218170244-d6c1801cdf56 h1:05rPQRxvzJG7OkQVmdAiAIGqyN7GNMoso2CfUqVbafU=
+github.com/eitamlabs/go-cudakit v0.0.0-20261218170244-d6c1801cdf56/go.mod h1:CL1v6asesu87tMCuhU+nbSQ6tjHirlRX0ZunMhIF/H8=
 github.com/eitamring/gocudrv v0.3.0 h1:dgzL1/SbOKUZy91dzl6fvOhqAK+9yyu5rDjsIF5Z1eA=
 github.com/eitamring/gocudrv v0.3.0/go.mod h1:nA+ytiB8A1YvVSHzBQbn+Be+BGR4gAGVIP+7chLn+O4=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
