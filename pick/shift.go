@@ -7,10 +7,13 @@ import (
 	"math"
 
 	"github.com/eitamlabs/go-cudakit"
+	"github.com/eitamlabs/go-mask/internal/cudaworker"
 	"github.com/eitamlabs/go-mask/internal/frame"
 )
 
 var (
+	// ErrNoCUDA means the CUDA worker or its device context is missing.
+	ErrNoCUDA      = cudaworker.ErrNoCUDA
 	ErrLowTexture  = errors.New("pick: low texture")
 	ErrIndistinct  = errors.New("pick: indistinct shift")
 	ErrSearchLimit = errors.New("pick: search limit reached")
@@ -55,23 +58,7 @@ type Shift struct {
 // EstimateShift borrows the worker and frames until it returns. It compares
 // RGB only and returns a zero Shift on any error, including cancellation.
 func EstimateShift(ctx context.Context, worker Worker, req ShiftRequest) (Shift, error) {
-	if worker == nil {
-		return Shift{}, errors.New("pick: worker required")
-	}
-	return req.estimate(ctx, worker)
-}
-
-// EstimateCPU performs the same bounded search when there is no CUDA
-// worker. This keeps the motion check available before a CPU mask.
-func (req ShiftRequest) EstimateCPU(ctx context.Context) (Shift, error) {
-	return req.estimate(ctx, nil)
-}
-
-func (req ShiftRequest) estimate(ctx context.Context, worker Worker) (Shift, error) {
-	if ctx == nil {
-		return Shift{}, errors.New("pick: context required")
-	}
-	if err := ctx.Err(); err != nil {
+	if err := cudaworker.Check(ctx, worker); err != nil {
 		return Shift{}, err
 	}
 	if req.FrameID == "" {
@@ -98,16 +85,12 @@ func (req ShiftRequest) estimate(ctx context.Context, worker Worker) (Shift, err
 	}
 
 	var stats [4]uint64
-	if worker == nil {
-		stats = grid.searchCPU(ctx, prev, curr)
-	} else {
-		err = worker.Do(ctx, func(s *cudakit.Session) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			return grid.search(ctx, s, prev, curr, &stats)
-		})
-	}
+	err = worker.Do(ctx, func(s *cudakit.Session) error {
+		if err := cudaworker.CheckSession(ctx, s); err != nil {
+			return err
+		}
+		return grid.search(ctx, s, prev, curr, &stats)
+	})
 	if err != nil {
 		return Shift{}, err
 	}

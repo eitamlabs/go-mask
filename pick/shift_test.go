@@ -129,8 +129,6 @@ func TestShiftReference(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := referenceShift(tc.req)
 			tc.check(t, got, err)
-			got, err = tc.req.EstimateCPU(t.Context())
-			tc.check(t, got, err)
 		})
 	}
 }
@@ -190,7 +188,11 @@ func TestShiftWorkerBoundary(t *testing.T) {
 		err    error
 	}{
 		{"nil context", nil, finished, nil},
-		{"nil worker", t.Context(), nil, nil},
+		{"nil worker", t.Context(), nil, pick.ErrNoCUDA},
+		{"typed nil worker", t.Context(), (*cudakit.Worker)(nil), pick.ErrNoCUDA},
+		{"nil session", t.Context(), shiftWorker(func(_ context.Context, job func(*cudakit.Session) error) error {
+			return job(nil)
+		}), pick.ErrNoCUDA},
 		{"cancelled on return", ctx, finished, context.Canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

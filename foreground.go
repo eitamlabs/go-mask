@@ -7,6 +7,7 @@ import (
 	"image"
 
 	"github.com/eitamlabs/go-cudakit"
+	"github.com/eitamlabs/go-mask/internal/cudaworker"
 	"github.com/eitamring/gocudrv/cuda"
 )
 
@@ -14,7 +15,7 @@ import (
 var foregroundPTX []byte
 
 func (g grid) foregroundCUDA(ctx context.Context, s *cudakit.Session, src image.NRGBA) (err error) {
-	if err := ctx.Err(); err != nil {
+	if err := cudaworker.CheckSession(ctx, s); err != nil {
 		return err
 	}
 	gpu := s.Context()

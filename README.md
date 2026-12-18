@@ -7,10 +7,13 @@
 Point at a part and give it a box. The picker samples the part and its background.
 The CUDA mask uses those colours to separate the part from its surroundings.
 
-## Status
+## Requirements
 
-The picker runs on the CPU. Masking and patch tracking share one NVIDIA GPU
-worker through `go-cudakit` and `gocudrv`. The caller owns the tracking history.
+CUDA is required for masks, whole-frame proposals and patch tracking. These
+operations share one NVIDIA GPU worker through `go-cudakit` and `gocudrv`.
+A missing worker or device context returns `mask.ErrNoCUDA` (also available as
+`pick.ErrNoCUDA`). Worker and CUDA errors propagate to the caller.
+The region picker runs independently. The caller owns the tracking history.
 
 ## Pick a region and run a mask
 
@@ -50,16 +53,11 @@ partial tiles at the edges. Ordinary calls skip both diagnostics.
 
 Call `mask.Propose(ctx, worker, src)` once per frame. The mat should cover most
 of the image. Its median colour and variation set the contrast threshold.
-CUDA tests one sample per tile (2 by 2 at 720p), then the CPU joins adjacent
-foreground runs and drops specks smaller than nine samples. Each proposal
+CUDA tests one sample per tile (2 by 2 at 720p). The proposal pass joins
+adjacent foreground runs and drops specks smaller than nine samples. Each proposal
 owns its mask runs, exterior outline, box, area, mean colour, hue, elongation
 and aspect. Touching objects can merge. `req.VisitProposals` reports the same
 measurements without handing the caller the runs.
-
-`Propose` and `req.RunAuto(ctx, worker)` use the CPU if the worker is nil or
-the CUDA job fails. The CPU mask processes only the selected crop and its
-cleanup margin. For tracking without a worker use `shiftReq.EstimateCPU(ctx)`.
-The original `RunRGBA` and `EstimateShift` still report worker failures.
 
 ## Track a box between frames
 
@@ -97,9 +95,7 @@ runtime. No CUDA toolkit is required. Ordinary tests run without a GPU.
 
 ```sh
 go test ./...
-go test -tags cuda_integration -v ./... -run TestMaskParity
-go test -tags cuda_integration -v ./... -run TestShiftParity
-go test -tags cuda_integration -run TestProposalParity -bench 'Benchmark(CPU|CUDA)$' -benchtime=20x .
+go test -tags cuda_integration -count=1 -p 1 ./...
 ```
 
 The mask test compares every alpha byte with the test reference. The tolerance
@@ -107,6 +103,22 @@ is zero for the dark can, stripe, clipped crop and unfiltered crop. The occluded
 seed must return no mask. The shift test checks translations, confidence and
 rejections against the Go reference. The shift and support PTX were built with NVRTC 12.6.85
 using `--gpu-architecture=compute_75 --fmad=false`.
+
+## CUDA timings
+
+Median time per call on a shared GeForce RTX 4070 Ti, with Go 1.27.5 on
+Windows, a reused worker and a warm, writable CUDA cache. Each measurement
+includes transfers and host processing. GPU load can affect the results.
+
+| Operation | Frame | Median of 5 runs, 20 calls each |
+| --- | --- | ---: |
+| Whole-frame proposals | 1280 × 720 | 3.49 ms |
+| 225 × 225 mask | 1280 × 720 | 1.77 ms |
+| 225 × 225 mask | 1920 × 1080 | 2.16 ms |
+
+```sh
+go test -tags cuda_integration -p 1 -run '^$' -bench '^BenchmarkCUDA$' -benchtime=20x -count=5 .
+```
 
 ## License
 

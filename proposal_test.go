@@ -1,20 +1,36 @@
 package mask
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
-	"math/rand/v2"
-	"reflect"
 	"testing"
 
 	"github.com/eitamlabs/go-cudakit"
-	"github.com/eitamlabs/go-mask/pick"
 )
+
+// referenceGrid computes the expected CUDA foreground samples.
+func referenceGrid(src image.NRGBA) grid {
+	g := newGrid(src)
+	for y := range g.h {
+		i := src.PixOffset(0, y*g.step)
+		for x := range g.w {
+			c := src.Pix[i : i+4]
+			dr, dg, db := int(c[0])-g.rgb[0], int(c[1])-g.rgb[1], int(c[2])-g.rgb[2]
+			spread := max(dr, dg, db) - min(dr, dg, db)
+			value := byte(0)
+			if c[3] != 0 && dr*dr+dg*dg+db*db+spread*spread > g.threshold {
+				value = 1
+			}
+			g.support[y*g.w+x] = value
+			i += 4 * g.step
+		}
+	}
+	return g
+}
 
 func clutter() *image.NRGBA {
 	src := image.NewNRGBA(image.Rect(0, 0, 1280, 720))
@@ -40,7 +56,7 @@ func clutter() *image.NRGBA {
 
 func TestProposals(t *testing.T) {
 	src := clutter()
-	objects, err := Propose(t.Context(), nil, src)
+	objects, err := referenceGrid(*src).components(t.Context(), *src)
 	if err != nil || len(objects) != 4 {
 		t.Fatalf("got %d objects, %v", len(objects), err)
 	}
@@ -58,91 +74,55 @@ func TestProposals(t *testing.T) {
 			t.Fatalf("mask area %d, want %d", area, o.Area)
 		}
 	}
-	fail := workerFunc(func(context.Context, func(*cudakit.Session) error) error { return errors.New("device unavailable") })
-	got, err := Propose(t.Context(), fail, src)
-	if err != nil || !reflect.DeepEqual(got, objects) {
-		t.Fatal("failed worker did not use CPU", err)
+}
+
+func TestProposalWorker(t *testing.T) {
+	src := fixture(t, "stripe").Source
+	stopped := errors.New("device unavailable")
+	fail := workerFunc(func(context.Context, func(*cudakit.Session) error) error { return stopped })
+	req := Request{Source: src}
+	visit := func(image.Rectangle, int, []image.Point, color.NRGBA, float64, float64, float64) {
+		t.Fatal("visited a proposal after worker failure")
+	}
+	for _, tc := range []struct {
+		worker Worker
+		want   error
+	}{
+		{nil, ErrNoCUDA},
+		{(*cudakit.Worker)(nil), ErrNoCUDA},
+		{workerFunc(func(_ context.Context, job func(*cudakit.Session) error) error { return job(nil) }), ErrNoCUDA},
+		{fail, stopped},
+	} {
+		got, err := Propose(t.Context(), tc.worker, src)
+		if !errors.Is(err, tc.want) || got != nil {
+			t.Fatalf("got %v, %v, want no proposals and %v", got, err, tc.want)
+		}
+		if err := req.VisitProposals(t.Context(), tc.worker, visit); !errors.Is(err, tc.want) {
+			t.Fatalf("VisitProposals returned %v, want %v", err, tc.want)
+		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if got, err := Propose(ctx, nil, src); !errors.Is(err, context.Canceled) || got != nil {
 		t.Fatal("returned cancelled proposals")
 	}
-	if _, err := Propose(t.Context(), nil, nil); err == nil {
+	if _, err := Propose(t.Context(), fail, nil); err == nil || errors.Is(err, stopped) {
 		t.Fatal("accepted missing source")
 	}
 }
 
-func TestProposalEdges(t *testing.T) {
+func edgeFixture() *image.NRGBA {
 	src := image.NewNRGBA(image.Rect(0, 0, 641, 363))
 	draw.Draw(src, src.Rect, image.White, image.Point{}, draw.Src)
 	draw.Draw(src, image.Rect(612, 320, 641, 363), image.Black, image.Point{}, draw.Src)
 	draw.Draw(src, image.Rect(616, 324, 622, 336), image.Transparent, image.Point{}, draw.Src)
-	var unavailable *cudakit.Worker
-	got, err := Propose(t.Context(), unavailable, src)
+	return src
+}
+
+func TestProposalEdges(t *testing.T) {
+	src := edgeFixture()
+	got, err := referenceGrid(*src).components(t.Context(), *src)
 	if err != nil || len(got) != 1 || got[0].Area != 29*43-6*12 || got[0].Outline[2] != src.Rect.Max {
 		t.Fatalf("clipped mask: %+v %v", got, err)
 	}
 }
-
-func TestCropParity(t *testing.T) {
-	fail := workerFunc(func(context.Context, func(*cudakit.Session) error) error { return errors.New("device unavailable") })
-	for _, name := range []string{"dark can", "stripe", "clipped crop", "no cleanup"} {
-		req := fixture(t, name)
-		got, err := req.RunAuto(t.Context(), fail)
-		if err != nil || !bytes.Equal(got.Alpha, Reference(req)) {
-			t.Fatalf("%s: mismatch, %v", name, err)
-		}
-	}
-	rng := rand.New(rand.NewPCG(1, 2))
-	for i := range 28 {
-		req := fixture(t, "stripe")
-		for k := range req.Source.Pix {
-			req.Source.Pix[k] = byte(rng.Uint32())
-		}
-		b := image.Rect(rng.IntN(40), rng.IntN(30), 40+rng.IntN(40), 30+rng.IntN(32))
-		req.Region.Box = b
-		req.Region.Seed = b.Min
-		req.Source.Pix[req.Source.PixOffset(b.Min.X, b.Min.Y)+3] = 255
-		req.Region.LowSaturation = i%2 == 0
-		req.Params = DefaultParams()
-		req.Params.CloseRadius = rng.IntN(32)
-		req.Params.FeatherRadius = rng.IntN(9)
-		got, err := req.RunAuto(t.Context(), nil)
-		if err != nil || !bytes.Equal(got.Alpha, Reference(req)) {
-			t.Fatalf("case %d box %v params %+v: %v", i, b, req.Params, err)
-		}
-	}
-}
-
-func benchmarkBench(b *testing.B, w Worker) {
-	src := clutter()
-	req := Request{FrameID: "bench", Source: src, Region: pick.Region{Box: image.Rect(200, 50, 425, 275), Seed: image.Pt(300, 140), Background: [3]float32{.4, .6, .4}, MaterialHue: .63}}
-	b.Run("Proposals720p", func(b *testing.B) {
-		for b.Loop() {
-			got, err := Propose(b.Context(), w, src)
-			if err != nil || len(got) != 4 {
-				b.Fatal(err)
-			}
-		}
-	})
-	b.Run("Mask225_720p", func(b *testing.B) {
-		for b.Loop() {
-			if _, err := req.RunAuto(b.Context(), w); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
-	hd := image.NewNRGBA(image.Rect(0, 0, 1920, 1080))
-	draw.Draw(hd, src.Rect, src, image.Point{}, draw.Src)
-	req.Source = hd
-	b.Run("Mask225_1080p", func(b *testing.B) {
-		for b.Loop() {
-			if _, err := req.RunAuto(b.Context(), w); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
-}
-
-func BenchmarkCPU(b *testing.B) { benchmarkBench(b, nil) }

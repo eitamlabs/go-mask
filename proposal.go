@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"github.com/eitamlabs/go-cudakit"
+	"github.com/eitamlabs/go-mask/internal/cudaworker"
 	"github.com/eitamlabs/go-mask/internal/frame"
 	"github.com/eitamlabs/go-mask/internal/materialmask"
 )
@@ -26,14 +27,10 @@ type Proposal struct {
 	Aspect     float64 // box width/height
 }
 
-// Propose finds objects without a seed. Pass a reusable worker for CUDA, or
-// nil for CPU. A failed GPU job falls back to CPU unless ctx was cancelled.
+// Propose finds objects without a seed using the supplied CUDA worker.
 // Results are owned by the caller and ordered by first foreground sample.
 func Propose(ctx context.Context, worker Worker, source *image.NRGBA) ([]Proposal, error) {
-	if ctx == nil {
-		return nil, errors.New("mask: context required")
-	}
-	if err := ctx.Err(); err != nil {
+	if err := cudaworker.Check(ctx, worker); err != nil {
 		return nil, err
 	}
 	src, err := frame.View(source)
@@ -41,14 +38,9 @@ func Propose(ctx context.Context, worker Worker, source *image.NRGBA) ([]Proposa
 		return nil, err
 	}
 	g := newGrid(src)
-	worker = optionalWorker(worker)
-	if worker != nil {
-		err = worker.Do(ctx, func(s *cudakit.Session) error { return g.foregroundCUDA(ctx, s, src) })
-	}
-	if worker == nil || err != nil {
-		if err := g.foregroundCPU(ctx, src); err != nil {
-			return nil, err
-		}
+	err = worker.Do(ctx, func(s *cudakit.Session) error { return g.foregroundCUDA(ctx, s, src) })
+	if err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -130,23 +122,6 @@ func newGrid(src image.NRGBA) grid {
 	tolerance := min(65, max(24, 4*noise))
 	g.threshold = 3 * tolerance * tolerance
 	return g
-}
-
-func (g grid) foregroundCPU(ctx context.Context, src image.NRGBA) error {
-	return parallel(ctx, g.h, g.w, func(y int) {
-		i := src.PixOffset(0, y*g.step)
-		for x := range g.w {
-			c := src.Pix[i : i+4]
-			dr, dg, db := int(c[0])-g.rgb[0], int(c[1])-g.rgb[1], int(c[2])-g.rgb[2]
-			spread := max(dr, dg, db) - min(dr, dg, db)
-			value := byte(0)
-			if c[3] != 0 && dr*dr+dg*dg+db*db+spread*spread > g.threshold {
-				value = 1
-			}
-			g.support[y*g.w+x] = value
-			i += 4 * g.step
-		}
-	})
 }
 
 func (g grid) components(ctx context.Context, src image.NRGBA) ([]Proposal, error) {
