@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GOPRIVATE: github.com/eitamlabs/*
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -32,6 +35,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: allow private modules
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
+
       - name: verify modules
         run: go mod verify
 
@@ -42,9 +50,16 @@ jobs:
           test -z "$(git status --porcelain)"
 
       - name: Makefile gates
+        env:
+          CGO_ENABLED: "0"
         run: make source fmt pure vet build test
 
+      - name: vet CUDA integration tests
+        run: CGO_ENABLED=0 go vet -tags cuda_integration ./...
+
       - name: cross-compile supported platforms
+        env:
+          CGO_ENABLED: "0"
         run: |
           GOOS=windows go build ./...
           GOOS=windows go vet ./...
@@ -66,7 +81,8 @@ jobs:
     name: lint
     runs-on: ubuntu-latest
     env:
-      LINT_PIN: "2.8.0"
+      CGO_ENABLED: "0"
+      LINT_PIN: "2.16.0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,6 +97,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: allow private modules
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: verify linter pin
         run: make lint-pin EXPECTED=${{ env.LINT_PIN }}
@@ -107,6 +128,11 @@ jobs:
         with:
           go-version: stable
           cache: true
+
+      - name: allow private modules
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: govulncheck
         run: |

@@ -1,0 +1,95 @@
+package mask
+
+import (
+	"context"
+	"errors"
+	"image"
+
+	"github.com/eitamlabs/go-cudakit"
+	"github.com/eitamlabs/go-mask/internal/frame"
+	"github.com/eitamlabs/go-mask/pick"
+)
+
+// Worker runs one callback at a time and waits for it to finish.
+type Worker interface {
+	Do(context.Context, func(*cudakit.Session) error) error
+}
+
+// Request pairs a region with the straight RGBA8 frame it came from.
+// A zero Params uses DefaultParams.
+type Request struct {
+	FrameID string
+	Source  *image.NRGBA
+	Region  pick.Region
+	Params  Params
+}
+
+// Result owns one alpha byte per pixel in Box, packed in row order.
+type Result struct {
+	FrameID string
+	Box     image.Rectangle
+	Alpha   []byte
+}
+
+// ErrOccludedSeed means the seed pixel is transparent.
+var ErrOccludedSeed = errors.New("mask: seed is not visible")
+
+// RunRGBA borrows the source and worker until it returns. The caller owns
+// the worker and can reuse it for other operations.
+func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
+	if ctx == nil {
+		return Result{}, errors.New("mask: context required")
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if worker == nil || req.FrameID == "" {
+		return Result{}, errors.New("mask: worker and frame ID required")
+	}
+	src, err := frame.View(req.Source)
+	if err != nil {
+		return Result{}, err
+	}
+	box, seed := req.Region.Box, req.Region.Seed
+	if box.Empty() || !box.In(src.Rect) {
+		return Result{}, pick.ErrInvalidBox
+	}
+	if !seed.In(box) {
+		return Result{}, errors.New("mask: seed outside box")
+	}
+	if src.Pix[src.PixOffset(seed.X, seed.Y)+3] == 0 {
+		return Result{}, ErrOccludedSeed
+	}
+	if req.Params == (Params{}) {
+		req.Params = DefaultParams()
+	}
+	if err := req.Params.validate(src.Rect, req.Region); err != nil {
+		return Result{}, err
+	}
+
+	var alpha []byte
+	err = worker.Do(ctx, func(s *cudakit.Session) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		alpha = make([]byte, box.Dx()*box.Dy())
+		return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha)
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	return Result{FrameID: req.FrameID, Box: box, Alpha: alpha}, nil
+}
+
+func packRGBA(src image.NRGBA, box image.Rectangle) []byte {
+	row := 4 * box.Dx()
+	packed := make([]byte, row*box.Dy())
+	for y := range box.Dy() {
+		i := src.PixOffset(box.Min.X, box.Min.Y+y)
+		copy(packed[y*row:], src.Pix[i:i+row])
+	}
+	return packed
+}
