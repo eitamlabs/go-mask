@@ -46,6 +46,21 @@ returns the same result plus a grayscale map of raw CUDA material support
 before cleanup. Each byte averages a 4 by 4 tile from the crop origin, with
 partial tiles at the edges. Ordinary calls skip both diagnostics.
 
+## Find objects across a mat
+
+Call `mask.Propose(ctx, worker, src)` once per frame. The mat should cover most
+of the image. Its median colour and variation set the contrast threshold.
+CUDA tests one sample per tile (2 by 2 at 720p), then the CPU joins adjacent
+foreground runs and drops specks smaller than nine samples. Each proposal
+owns its mask runs, exterior outline, box, area, mean colour, hue, elongation
+and aspect. Touching objects can merge. `req.VisitProposals` reports the same
+measurements without handing the caller the runs.
+
+`Propose` and `req.RunAuto(ctx, worker)` use the CPU if the worker is nil or
+the CUDA job fails. The CPU mask processes only the selected crop and its
+cleanup margin. For tracking without a worker use `shiftReq.EstimateCPU(ctx)`.
+The original `RunRGBA` and `EstimateShift` still report worker failures.
+
 ## Track a box between frames
 
 Pass the previous box and two equal-sized frames to the same worker. Keep both
@@ -84,6 +99,7 @@ runtime. No CUDA toolkit is required. Ordinary tests run without a GPU.
 go test ./...
 go test -tags cuda_integration -v ./... -run TestMaskParity
 go test -tags cuda_integration -v ./... -run TestShiftParity
+go test -tags cuda_integration -run TestProposalParity -bench 'Benchmark(CPU|CUDA)$' -benchtime=20x .
 ```
 
 The mask test compares every alpha byte with the test reference. The tolerance

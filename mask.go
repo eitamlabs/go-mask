@@ -15,6 +15,15 @@ type Worker interface {
 	Do(context.Context, func(*cudakit.Session) error) error
 }
 
+// NewWorker returns a typed nil on failure. Accept it just like a nil
+// interface in APIs with automatic CPU fallback.
+func optionalWorker(worker Worker) Worker {
+	if w, ok := worker.(*cudakit.Worker); ok && w == nil {
+		return nil
+	}
+	return worker
+}
+
 // Request pairs a region with the straight RGBA8 frame it came from.
 // A zero Params uses DefaultParams.
 type Request struct {
@@ -37,7 +46,13 @@ var ErrOccludedSeed = errors.New("mask: seed is not visible")
 // RunRGBA borrows the source and worker until it returns. The caller owns
 // the worker and can reuse it for other operations.
 func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
-	return runRGBA(ctx, worker, req, nil)
+	return runRGBA(ctx, worker, req, nil, false)
+}
+
+// RunAuto uses the crop-only CPU implementation when no worker is available
+// or a CUDA job fails. Invalid requests and cancellation are never retried.
+func (req Request) RunAuto(ctx context.Context, worker Worker) (Result, error) {
+	return runRGBA(ctx, optionalWorker(worker), req, nil, true)
 }
 
 // RunDebug returns the same mask as RunRGBA plus the CUDA material support
@@ -46,21 +61,21 @@ func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
 // Values range from 0 (background) to 255 (full support).
 func (req Request) RunDebug(ctx context.Context, worker Worker) (Result, *image.Gray, error) {
 	var support image.Gray
-	result, err := runRGBA(ctx, worker, req, &support)
+	result, err := runRGBA(ctx, worker, req, &support, false)
 	if err != nil {
 		return Result{}, nil, err
 	}
 	return result, &support, nil
 }
 
-func runRGBA(ctx context.Context, worker Worker, req Request, support *image.Gray) (Result, error) {
+func runRGBA(ctx context.Context, worker Worker, req Request, support *image.Gray, auto bool) (Result, error) {
 	if ctx == nil {
 		return Result{}, errors.New("mask: context required")
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if worker == nil || req.FrameID == "" {
+	if worker == nil && !auto || req.FrameID == "" {
 		return Result{}, errors.New("mask: worker and frame ID required")
 	}
 	src, err := frame.View(req.Source)
@@ -85,16 +100,21 @@ func runRGBA(ctx context.Context, worker Worker, req Request, support *image.Gra
 	}
 
 	var alpha []byte
-	err = worker.Do(ctx, func(s *cudakit.Session) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		alpha = make([]byte, box.Dx()*box.Dy())
-		if support != nil {
-			*support = *image.NewGray(image.Rect(0, 0, (box.Dx()+3)/4, (box.Dy()+3)/4))
-		}
-		return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha, support)
-	})
+	if worker != nil {
+		err = worker.Do(ctx, func(s *cudakit.Session) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			alpha = make([]byte, box.Dx()*box.Dy())
+			if support != nil {
+				*support = *image.NewGray(image.Rect(0, 0, (box.Dx()+3)/4, (box.Dy()+3)/4))
+			}
+			return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha, support)
+		})
+	}
+	if auto && (worker == nil || err != nil) && ctx.Err() == nil {
+		alpha, err = cropMask(ctx, src, req.Region, req.Params)
+	}
 	if err != nil {
 		return Result{}, err
 	}

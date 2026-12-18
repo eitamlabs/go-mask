@@ -129,6 +129,8 @@ func TestShiftReference(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := referenceShift(tc.req)
 			tc.check(t, got, err)
+			got, err = tc.req.EstimateCPU(t.Context())
+			tc.check(t, got, err)
 		})
 	}
 }
