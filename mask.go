@@ -84,8 +84,14 @@ func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
 	return Result{FrameID: req.FrameID, Box: box, Alpha: alpha}, nil
 }
 
+// Borrow contiguous pixels for the duration of the worker call.
 func packRGBA(src image.NRGBA, box image.Rectangle) []byte {
 	row := 4 * box.Dx()
+	if row == src.Stride || box.Dy() == 1 {
+		start := src.PixOffset(box.Min.X, box.Min.Y)
+		end := start + row*box.Dy()
+		return src.Pix[start:end:end]
+	}
 	packed := make([]byte, row*box.Dy())
 	for y := range box.Dy() {
 		i := src.PixOffset(box.Min.X, box.Min.Y+y)
