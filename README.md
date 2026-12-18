@@ -7,6 +7,8 @@
 Point at a part and give it a box. The picker samples the part and its background.
 The CUDA mask uses those colours to separate the part from its surroundings.
 
+[Follow one red LED from a bench photo to the final mask](docs/how-the-mask-works.md).
+
 ## Status
 
 The picker runs on the CPU. Masking and patch tracking share one NVIDIA GPU

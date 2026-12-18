@@ -29,7 +29,7 @@ type ShiftParams struct {
 	MinDistinction float32 // minimum ratio of runner-up to best score
 }
 
-// DefaultShiftParams returns the editor's search settings.
+// DefaultShiftParams returns the search settings used by EstimateShift.
 func DefaultShiftParams() ShiftParams {
 	return ShiftParams{SearchRadius: 24, SampleStride: 4, MinContrast: 2, MinDistinction: 1.15}
 }
