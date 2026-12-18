@@ -173,6 +173,33 @@ func TestShiftInvalidRequest(t *testing.T) {
 	}
 }
 
+func TestShiftWorkerBoundary(t *testing.T) {
+	req := shiftFixture(48, 1, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := shiftWorker(func(context.Context, func(*cudakit.Session) error) error {
+		cancel()
+		return nil
+	})
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		worker pick.Worker
+		err    error
+	}{
+		{"nil context", nil, finished, nil},
+		{"nil worker", t.Context(), nil, nil},
+		{"cancelled on return", ctx, finished, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := pick.EstimateShift(tc.ctx, tc.worker, req)
+			if err == nil || tc.err != nil && !errors.Is(err, tc.err) || got != (pick.Shift{}) {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestShiftWorkerFailure(t *testing.T) {
 	req := shiftFixture(48, 1, 1)
 	stopped := errors.New("worker stopped")
