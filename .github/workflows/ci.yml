@@ -11,6 +11,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GOPRIVATE: github.com/eitamlabs/*
+
 jobs:
   test:
     if: github.event.pull_request.draft == false
@@ -18,6 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: allow private modules
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - uses: actions/setup-go@v6
         with:
@@ -64,6 +72,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: allow private modules
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
+
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -84,6 +97,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: allow private modules
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - uses: actions/setup-go@v6
         with:
