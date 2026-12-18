@@ -28,11 +28,11 @@ func SampleRegion(src image.NRGBA, box image.Rectangle, seed image.Point, radius
 		return RegionCues{}, ErrEmptyRing
 	}
 	disk := image.Rect(seed.X-radius, seed.Y-radius, seed.X+radius+1, seed.Y+radius+1).Intersect(box)
-	material, ok := representative(pixels(src, disk, image.Rectangle{}))
+	material, ok := representative(src, disk, image.Rectangle{})
 	if !ok {
 		return RegionCues{}, ErrEmptyDisk
 	}
-	background, ok := representative(pixels(src, ring, box))
+	background, ok := representative(src, ring, box)
 	if !ok {
 		return RegionCues{}, ErrEmptyRing
 	}
@@ -59,7 +59,8 @@ func pixels(src image.NRGBA, bounds, omit image.Rectangle) iter.Seq[[3]byte] {
 }
 
 // Choose the first visible pixel nearest the lower median of each channel.
-func representative(sample iter.Seq[[3]byte]) ([3]float32, bool) {
+func representative(src image.NRGBA, bounds, omit image.Rectangle) ([3]float32, bool) {
+	sample := pixels(src, bounds, omit)
 	var hist [3][256]int
 	count := 0
 	for pixel := range sample {
@@ -74,7 +75,7 @@ func representative(sample iter.Seq[[3]byte]) ([3]float32, bool) {
 	var target [3]int
 	for i := range hist {
 		left := (count - 1) / 2
-		for value, n := range hist[i] {
+		for value, n := range hist[i][:] {
 			left -= n
 			if left < 0 {
 				target[i] = value
