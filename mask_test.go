@@ -103,6 +103,34 @@ func TestMaskWorkerFailure(t *testing.T) {
 	}
 }
 
+func TestMaskWorkerBoundary(t *testing.T) {
+	req := fixture(t, "dark can")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := workerFunc(func(context.Context, func(*cudakit.Session) error) error {
+		cancel()
+		return nil
+	})
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		worker Worker
+		err    error
+	}{
+		{"nil context", nil, finished, nil},
+		{"nil worker", t.Context(), nil, nil},
+		{"cancelled on return", ctx, finished, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := RunRGBA(tc.ctx, tc.worker, req)
+			if err == nil || tc.err != nil && !errors.Is(err, tc.err) ||
+				got.Alpha != nil || got.FrameID != "" || got.Box != (image.Rectangle{}) {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestPackRGBA(t *testing.T) {
 	src := image.NRGBA{
 		Rect: image.Rect(0, 0, 3, 2), Stride: 16, Pix: []byte{
@@ -114,6 +142,21 @@ func TestPackRGBA(t *testing.T) {
 	want := []byte{10, 11, 12, 255, 212, 214, 216, 255, 13, 14, 15, 255, 212, 214, 216, 255}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("packed %v, want %v", got, want)
+	}
+}
+
+func TestPackContiguousRows(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	for i := range src.Pix {
+		src.Pix[i] = byte(i)
+	}
+	for _, box := range []image.Rectangle{image.Rect(0, 1, 4, 3), image.Rect(1, 2, 3, 3)} {
+		start := src.PixOffset(box.Min.X, box.Min.Y)
+		want := src.Pix[start : start+4*box.Dx()*box.Dy()]
+		got := packRGBA(*src, box)
+		if !bytes.Equal(got, want) || cap(got) != len(want) {
+			t.Errorf("box %v got %v with capacity %d, want %v", box, got, cap(got), want)
+		}
 	}
 }
 
