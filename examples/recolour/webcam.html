@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>go-mask | Recolour</title>
+<style>
+  body { margin: 4rem auto; max-width: 640px; background: #16212b; color: white; font: 18px system-ui }
+  section { position: relative; aspect-ratio: 4/3; cursor: crosshair }
+  video, img { position: absolute; width: 100%; height: 100%; object-fit: fill }
+  #box { position: absolute; pointer-events: none; outline: 2px solid #5fffd4 }
+  [hidden] { display: none }
+</style>
+<h1>Recolour</h1>
+<p>Allow camera access, then click the material once. Keep it near the centre.</p>
+<section>
+  <video autoplay muted playsinline></video>
+  <div id="box" hidden></div>
+  <img hidden alt="Live recoloured preview">
+</section>
+<script type="module">
+const video = document.querySelector("video")
+const preview = document.querySelector("img")
+const status = document.querySelector("p")
+const box = document.querySelector("#box")
+const size = {{.Size}}
+const frames = {{.Frames}}
+const canvas = document.createElement("canvas")
+canvas.width = 320
+canvas.height = 240
+const ctx = canvas.getContext("2d")
+try {
+  video.srcObject = await navigator.mediaDevices.getUserMedia({
+    audio: false, video: {width: 320, height: 240, aspectRatio: 4/3}
+  })
+  await video.play()
+  function point(event) {
+    const x = Math.floor(event.offsetX * 320 / video.clientWidth)
+    const y = Math.floor(event.offsetY * 240 / video.clientHeight)
+    const left = x - Math.floor(size / 2)
+    const top = y - Math.floor(size / 2)
+    box.hidden = left < 0 || top < 0 || left + size > 320 || top + size > 240
+    box.style.cssText = "left:" + left/320*100 + "%;top:" + top/240*100 +
+      "%;width:" + size/320*100 + "%;height:" + size/240*100 + "%"
+    return {x, y}
+  }
+  video.onpointermove = point
+  const {x,y} = await new Promise(resolve => {
+    video.onclick = event => {
+      const seed = point(event)
+      if (!box.hidden) resolve(seed)
+      else status.textContent = "Move closer to the centre so the whole square fits."
+    }
+  })
+  video.onpointermove = video.onclick = null
+  box.hidden = true
+  for (let i = 0; i < frames; i++) {
+    const start = performance.now()
+    ctx.drawImage(video, 0, 0, 320, 240)
+    const body = await new Promise(resolve => canvas.toBlob(resolve))
+    const reply = await fetch("/frame?seed=" + x + "," + y, {method:"POST", body})
+    if (!reply.ok) throw new Error(await reply.text())
+    URL.revokeObjectURL(preview.src)
+    preview.src = URL.createObjectURL(await reply.blob())
+    preview.hidden = false
+    status.textContent = "Recording " + (i+1) + " of " + frames
+    await new Promise(resolve => setTimeout(resolve, {{.Delay}} - (performance.now() - start)))
+  }
+  status.textContent = "Capture complete. Check the terminal for the GIF."
+} catch (err) {
+  status.textContent = err.message
+} finally {
+  video.srcObject?.getTracks().forEach(track => track.stop())
+}
+</script>
+</html>

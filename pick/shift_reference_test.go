@@ -9,7 +9,7 @@ import (
 	"github.com/eitamlabs/go-mask/pick"
 )
 
-// referenceShift follows the editor's Go search on valid inputs.
+// referenceShift computes the expected shift in Go for valid inputs.
 func referenceShift(req pick.ShiftRequest) (pick.Shift, error) {
 	p := req.Params
 	if p == (pick.ShiftParams{}) {

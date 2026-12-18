@@ -19,7 +19,7 @@ type Params struct {
 	FeatherRadius  int
 }
 
-// DefaultParams returns the settings used by the live editor.
+// DefaultParams returns the thresholds and cleanup radii used by RunRGBA.
 func DefaultParams() Params {
 	return Params{
 		BackgroundNear: 0.035, BackgroundFar: 0.20, HueNear: 0.045, HueFar: 0.16,

@@ -4,8 +4,7 @@
 
 # go-mask
 
-Point at a part and give it a box. The picker samples the part and its background.
-The CUDA mask uses those colours to separate the part from its surroundings.
+![Three toy cars before and after I changed the blue Beetle to magenta](docs/car/before-after.png)
 
 ## On my bench
 
@@ -106,6 +105,14 @@ outside the winner's 3×3 neighborhood divided by the winning score. A distinct
 exact match has infinite confidence. Low contrast returns `pick.ErrLowTexture`,
 a tied or weak competing match returns `pick.ErrIndistinct`, and a winner on
 the search perimeter returns `pick.ErrSearchLimit`.
+
+## Recolour a moving part
+
+![The near ear cup changes colour as the headphones move](examples/recolour/demo.gif)
+
+I used synthetic headphones for this loop. [Try the webcam or replay a
+folder of frames](examples/recolour/README.md) to track a part from one
+point and write a GIF.
 
 ## Checks
 
