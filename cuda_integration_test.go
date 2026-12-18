@@ -59,6 +59,12 @@ func TestMaskParity(t *testing.T) {
 			}
 			t.Logf("%d alpha bytes match exactly (tolerance 0)", len(want))
 
+			debug, support, err := req.RunDebug(t.Context(), worker)
+			if err != nil || debug.FrameID != got.FrameID || debug.Box != got.Box || !bytes.Equal(debug.Alpha, want) {
+				t.Fatalf("debug changed the mask: %v", err)
+			}
+			checkSupport(t, req, support)
+
 			req.FrameID += " next"
 			next, err := RunRGBA(t.Context(), worker, req)
 			if err != nil || next.FrameID != req.FrameID || !bytes.Equal(next.Alpha, want) {
@@ -82,9 +88,36 @@ func TestMaskParity(t *testing.T) {
 			cancel()
 			return nil
 		})
-		got, err := RunRGBA(ctx, late, fixture(t, "dark can"))
-		if !errors.Is(err, context.Canceled) || got.Alpha != nil || got.FrameID != "" || got.Box != (image.Rectangle{}) {
+		got, support, err := fixture(t, "dark can").RunDebug(ctx, late)
+		if !errors.Is(err, context.Canceled) || support != nil || got.Alpha != nil || got.FrameID != "" || got.Box != (image.Rectangle{}) {
 			t.Fatalf("cancelled completion returned %+v, %v", got, err)
 		}
 	})
+}
+
+func checkSupport(t *testing.T, req Request, support *image.Gray) {
+	t.Helper()
+	if req.Params == (Params{}) {
+		req.Params = DefaultParams()
+	}
+	req.Params.CloseRadius, req.Params.FeatherRadius = 0, 0
+	raw := Reference(req)
+	w, h := req.Region.Box.Dx(), req.Region.Box.Dy()
+	if support == nil || support.Rect != image.Rect(0, 0, (w+3)/4, (h+3)/4) {
+		t.Fatal("wrong support dimensions")
+	}
+	for y := 0; y < h; y += 4 {
+		for x := 0; x < w; x += 4 {
+			sum, count := 0, 0
+			for row := y; row < min(y+4, h); row++ {
+				for col := x; col < min(x+4, w); col++ {
+					sum += int(raw[row*w+col])
+					count++
+				}
+			}
+			if got := support.GrayAt(x/4, y/4).Y; int(got) != sum/count {
+				t.Fatalf("support at %d,%d = %d, want %d", x, y, got, sum/count)
+			}
+		}
+	}
 }

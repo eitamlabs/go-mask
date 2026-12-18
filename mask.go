@@ -6,6 +6,7 @@ import (
 	"image"
 
 	"github.com/eitamlabs/go-cudakit"
+	"github.com/eitamlabs/go-mask/internal/cudaworker"
 	"github.com/eitamlabs/go-mask/internal/frame"
 	"github.com/eitamlabs/go-mask/pick"
 )
@@ -14,6 +15,9 @@ import (
 type Worker interface {
 	Do(context.Context, func(*cudakit.Session) error) error
 }
+
+// ErrNoCUDA means the CUDA worker or its device context is missing.
+var ErrNoCUDA = cudaworker.ErrNoCUDA
 
 // Request pairs a region with the straight RGBA8 frame it came from.
 // A zero Params uses DefaultParams.
@@ -37,14 +41,28 @@ var ErrOccludedSeed = errors.New("mask: seed is not visible")
 // RunRGBA borrows the source and worker until it returns. The caller owns
 // the worker and can reuse it for other operations.
 func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
-	if ctx == nil {
-		return Result{}, errors.New("mask: context required")
+	return runRGBA(ctx, worker, req, nil)
+}
+
+// RunDebug returns the same mask as RunRGBA plus the CUDA material support
+// before closing and feathering. Each pixel of the owned, zero-origin map is
+// the mean of a 4x4 tile starting at Box.Min, clipped at the right and bottom.
+// Values range from 0 (background) to 255 (full support).
+func (req Request) RunDebug(ctx context.Context, worker Worker) (Result, *image.Gray, error) {
+	var support image.Gray
+	result, err := runRGBA(ctx, worker, req, &support)
+	if err != nil {
+		return Result{}, nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	return result, &support, nil
+}
+
+func runRGBA(ctx context.Context, worker Worker, req Request, support *image.Gray) (Result, error) {
+	if err := cudaworker.Check(ctx, worker); err != nil {
 		return Result{}, err
 	}
-	if worker == nil || req.FrameID == "" {
-		return Result{}, errors.New("mask: worker and frame ID required")
+	if req.FrameID == "" {
+		return Result{}, errors.New("mask: frame ID required")
 	}
 	src, err := frame.View(req.Source)
 	if err != nil {
@@ -69,11 +87,14 @@ func RunRGBA(ctx context.Context, worker Worker, req Request) (Result, error) {
 
 	var alpha []byte
 	err = worker.Do(ctx, func(s *cudakit.Session) error {
-		if err := ctx.Err(); err != nil {
+		if err := cudaworker.CheckSession(ctx, s); err != nil {
 			return err
 		}
 		alpha = make([]byte, box.Dx()*box.Dy())
-		return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha)
+		if support != nil {
+			*support = *image.NewGray(image.Rect(0, 0, (box.Dx()+3)/4, (box.Dy()+3)/4))
+		}
+		return runCUDA(ctx, s, src.Rect, req.Region, req.Params, packRGBA(src, box), alpha, support)
 	})
 	if err != nil {
 		return Result{}, err
