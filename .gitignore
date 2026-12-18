@@ -35,3 +35,12 @@ go.work.sum
 temp/
 .local/
 .notes/
+
+# Example outputs from the repository root
+/beetle.png
+/headphones.gif
+/demo-frames/
+/bench-out/
+/my-clip.gif
+/recolour.png
+/recolour.gif

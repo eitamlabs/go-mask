@@ -1,14 +1,14 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
+
+	"github.com/eitamlabs/go-mask/examples/internal/output"
 )
 
 // synthetic makes one seamless loop of a pair of headphones in translation.
@@ -20,11 +20,8 @@ func synthetic(dir string) error {
 		phase := 2 * math.Pi * float64(n) / cycle
 		dx := int(math.Round(22 * math.Sin(phase)))
 		dy := int(math.Round(6 * math.Sin(2*phase)))
-		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%03d.png", n)))
-		if err != nil {
-			return err
-		}
-		if err := errors.Join(png.Encode(f, headphones(dx, dy)), f.Close()); err != nil {
+		path := filepath.Join(dir, fmt.Sprintf("%03d.png", n))
+		if err := output.WritePNG(path, headphones(dx, dy)); err != nil {
 			return err
 		}
 	}

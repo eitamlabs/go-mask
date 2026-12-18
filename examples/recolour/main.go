@@ -91,7 +91,8 @@ func run(ctx context.Context) (err error) {
 	if err := saveGIF(*out, &t.animation); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %d frames to %s\n", len(t.animation.Image), *out)
+	dims := t.animation.Image[0].Bounds().Size()
+	fmt.Printf("wrote %s (%dx%d, %d frames)\n", filepath.ToSlash(*out), dims.X, dims.Y, len(t.animation.Image))
 	return nil
 }
 

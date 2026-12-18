@@ -11,7 +11,6 @@ import (
 	"image/color"
 	"image/draw"
 	_ "image/jpeg"
-	"image/png"
 	"log"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/eitamlabs/go-cudakit"
 	"github.com/eitamlabs/go-mask"
+	"github.com/eitamlabs/go-mask/examples/internal/output"
 )
 
 func main() {
@@ -57,18 +57,10 @@ func run(input, out string) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	if err := save(filepath.Join(out, "proposals.png"), src); err != nil {
+	if err := output.WritePNG(filepath.Join(out, "proposals.png"), src); err != nil {
 		return err
 	}
-	return save(filepath.Join(out, "masks.png"), masks)
-}
-
-func save(path string, img image.Image) error {
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return err
-	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return output.WritePNG(filepath.Join(out, "masks.png"), masks)
 }
 
 var colours = []color.RGBA{
