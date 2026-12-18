@@ -14,9 +14,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  GOPRIVATE: github.com/eitamlabs/*
-
 jobs:
   test:
     if: github.event.pull_request.draft == false
@@ -34,11 +31,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: verify modules
         run: go mod verify
@@ -98,11 +90,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
-
       - name: verify linter pin
         run: make lint-pin EXPECTED=${{ env.LINT_PIN }}
 
@@ -128,11 +115,6 @@ jobs:
         with:
           go-version: stable
           cache: true
-
-      - name: allow private modules
-        env:
-          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
-        run: git config --global url."https://x-access-token:${MODULES_TOKEN}@github.com/".insteadOf "https://github.com/"
 
       - name: govulncheck
         run: |
