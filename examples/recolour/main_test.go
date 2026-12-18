@@ -3,34 +3,14 @@ package main
 import (
 	"errors"
 	"image"
-	"image/color"
 	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 
-	mask "github.com/eitamlabs/go-mask"
 	"github.com/eitamlabs/go-mask/pick"
 )
-
-func TestTint(t *testing.T) {
-	src := image.NewNRGBA(image.Rect(0, 0, 5, 3))
-	red := color.NRGBA{R: 200, A: 255}
-	for x := range 5 {
-		src.SetNRGBA(x, 1, red)
-	}
-	result := mask.Result{Box: image.Rect(1, 1, 4, 2), Alpha: []byte{0, 128, 255}}
-	got := tint(src, result, cycle/3)
-	for x, want := range []color.NRGBA{red, red, {132, 100, 33, 255}, {65, 200, 65, 255}, red} {
-		if got.At(x, 1) != want || src.NRGBAAt(x, 1) != red {
-			t.Errorf("x=%d: got %v, want %v, source %v", x, got.At(x, 1), want, src.NRGBAAt(x, 1))
-		}
-	}
-	if tint(src, result, 0).At(3, 1) != tint(src, result, cycle).At(3, 1) {
-		t.Error("hue did not repeat")
-	}
-}
 
 func TestFolderRejectsBadPick(t *testing.T) {
 	dir := t.TempDir()

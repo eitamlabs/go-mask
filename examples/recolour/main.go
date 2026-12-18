@@ -1,4 +1,4 @@
-// Command recolour tracks a material in a short sequence and saves a looping GIF.
+// Command recolour changes a material's hue in a photo or a short sequence.
 package main
 
 import (
@@ -14,12 +14,10 @@ import (
 	_ "image/jpeg"
 	"io"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/eitamlabs/go-cudakit"
 	mask "github.com/eitamlabs/go-mask"
@@ -43,13 +41,31 @@ func run(ctx context.Context) (err error) {
 	demo := flag.String("synthetic", "", "write sample PNGs to a new folder and exit")
 	seed := flag.String("seed", "", "point on the first frame, x,y")
 	size := flag.Int("size", 144, "side of the square around the seed in pixels")
-	out := flag.String("out", "recolour.gif", "output GIF")
+	photo := flag.String("image", "", "PNG or JPEG photo")
+	pixel := flag.String("point", "1700,500", "point on the paint, x,y")
+	box := flag.String("box", "1330,181,2242,756", "photo box, left,top,right,bottom (exclusive)")
+	hue := flag.Float64("hue", 0.83, "photo hue in turns, from 0 up to 1")
+	alpha := flag.String("mask", "", "optional photo mask PNG")
+	pair := flag.String("compare", "", "optional side-by-side photo PNG at one third size")
+	out := flag.String("out", "", "output PNG for a photo or GIF for a sequence")
 	flag.Parse()
 	if *demo != "" {
 		return synthetic(*demo)
 	}
+	if *photo != "" {
+		if *live || *folder != "" {
+			return errors.New("choose one of -image, -live or -frames")
+		}
+		if *out == "" {
+			*out = "recolour.png"
+		}
+		return still(ctx, *photo, *pixel, *box, *hue, *out, *alpha, *pair)
+	}
 	if (*folder != "") == *live || *size < 8 || *size > 224 {
-		return errors.New("choose -live or -frames DIR and a -size from 8 to 224")
+		return errors.New("choose -image FILE, -live or -frames DIR (sequence size 8 to 224)")
+	}
+	if *out == "" {
+		*out = "recolour.gif"
 	}
 	var point image.Point
 	if !*live {
@@ -75,8 +91,7 @@ func run(ctx context.Context) (err error) {
 	if err := saveGIF(*out, &t.animation); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %d frames to %s, %s in Pick, EstimateShift and RunRGBA\n",
-		len(t.animation.Image), *out, t.elapsed)
+	fmt.Printf("wrote %d frames to %s\n", len(t.animation.Image), *out)
 	return nil
 }
 
@@ -85,7 +100,7 @@ func parseSeed(s string) (image.Point, error) {
 	i, ex := strconv.Atoi(x)
 	j, ey := strconv.Atoi(y)
 	if !ok || ex != nil || ey != nil || i < 0 || j < 0 {
-		return image.Point{}, errors.New("supply a seed in pixels, e.g. -seed 132,115")
+		return image.Point{}, errors.New("supply a point in pixels, e.g. 132,115")
 	}
 	return image.Pt(i, j), nil
 }
@@ -96,7 +111,6 @@ type tracker struct {
 	seed      image.Point
 	previous  *image.NRGBA
 	animation gif.GIF
-	elapsed   time.Duration
 }
 
 func (t *tracker) folder(ctx context.Context, dir string) error {
@@ -126,16 +140,23 @@ func (t *tracker) folder(ctx context.Context, dir string) error {
 	return nil
 }
 
-func (t *tracker) add(ctx context.Context, r io.Reader) error {
+func decode(r io.Reader) (*image.NRGBA, error) {
 	input, _, err := image.Decode(r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	frame := image.NewNRGBA(input.Bounds())
 	draw.Draw(frame, frame.Rect, input, image.Point{}, draw.Src)
+	return frame, nil
+}
+
+func (t *tracker) add(ctx context.Context, r io.Reader) error {
+	frame, err := decode(r)
+	if err != nil {
+		return err
+	}
 	n := len(t.animation.Image)
 	id := strconv.Itoa(n)
-	start := time.Now()
 	box := image.Rect(0, 0, t.size, t.size).Add(t.seed.Sub(image.Pt(t.size/2, t.size/2)))
 	if t.previous != nil {
 		shift, err := pick.EstimateShift(ctx, t.worker, pick.ShiftRequest{
@@ -156,37 +177,15 @@ func (t *tracker) add(ctx context.Context, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	t.elapsed += time.Since(start)
+	dst, err := tint(ctx, t.worker, frame, result, float32(n%cycle)/cycle)
+	if err != nil {
+		return err
+	}
 	// Track the original pixels. The cycling colour would spoil the next match.
 	t.previous = frame
-	t.animation.Image = append(t.animation.Image, tint(frame, result, n))
+	t.animation.Image = append(t.animation.Image, palettize(dst))
 	t.animation.Delay = append(t.animation.Delay, delay)
 	return nil
-}
-
-func tint(src *image.NRGBA, result mask.Result, n int) *image.Paletted {
-	// Keep the highlights and shade the new hue by the source brightness.
-	var hue [3]float64
-	for i := range hue {
-		phase := float64(n)/cycle - float64(i)/3
-		hue[i] = 0.55 + 0.45*math.Cos(2*math.Pi*phase)
-	}
-	dst := image.NewNRGBA(src.Rect)
-	copy(dst.Pix, src.Pix)
-	for i, a := range result.Alpha {
-		if a == 0 {
-			continue
-		}
-		x, y := i%result.Box.Dx()+result.Box.Min.X, i/result.Box.Dx()+result.Box.Min.Y
-		p := dst.Pix[dst.PixOffset(x, y):][:3]
-		bright := float64(max(p[0], p[1], p[2]))
-		white := float64(max(0, int(min(p[0], p[1], p[2]))-128) * 2)
-		for c, h := range hue {
-			target := white + (bright-white)*h
-			p[c] = byte((float64(255-a)*float64(p[c])+float64(a)*target)/255 + 0.5)
-		}
-	}
-	return palettize(dst)
 }
 
 // Keep flat artwork exact. Dither photographs once they exceed GIF's palette.

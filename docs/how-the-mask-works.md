@@ -11,7 +11,7 @@ downscaling so we can follow the same pixels all the way through.
 ## 2. Pick the plastic and sample the bench
 
 I put the seed at (146, 75), inside the yellow box from (90, 28) up to but
-excluding (224, 162). On the CPU, `RegionPicker.Pick` samples a 5 × 5 patch
+excluding (224, 162). `RegionPicker.Pick` samples a 5 × 5 patch
 around the dot and a four-pixel ring just outside the box, tinted blue here.
 It picked RGB (162, 72, 75) for the plastic and (197, 186, 182) for the bench.
 
@@ -70,9 +70,9 @@ above is a good warning about what else might get through.
 
 ## Rebuild the pictures
 
-I got these counts on a GeForce RTX 4070 Ti with driver 610.88. From the
-repository root, run the [generator](../examples/walkthrough/main.go) on
-CUDA device 0 with an NVIDIA driver installed.
+CUDA is required. I got these counts on a GeForce RTX 4070 Ti with driver
+610.88. I ran the [generator](../examples/walkthrough/main.go) from the
+repository root on device 0.
 
 ```sh
 go run ./examples/walkthrough

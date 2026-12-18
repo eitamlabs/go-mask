@@ -6,8 +6,9 @@ I drew the headphones in Go and gave the program one point on the red
 shell in the first frame, (132, 115). CUDA tracks the movement and
 computes the mask for each frame.
 
-Run these commands from the repository root. You need Go 1.24 or later
-and an NVIDIA driver for CUDA device 0. The kernels come with go-mask.
+CUDA is required. I use Go 1.24 or later and an NVIDIA driver for device 0.
+I run the commands from the repository root. For a single photo, I use
+[`-image` and a box around the Beetle](../../docs/car/README.md).
 
 ## Try a webcam
 
@@ -50,16 +51,12 @@ winning shift to both the seed and the box. Keeping the original frames
 for this comparison matters. Otherwise the tracker sees a different
 colour every time.
 
-On every frame, `RegionPicker.Pick` samples the material and background
-on the CPU. `mask.RunRGBA` computes alpha on the same CUDA worker used
-for tracking. Go blends the cycling hue into a copy using that alpha,
-keeps the highlights and packs the result into a GIF.
+On each frame I use `RegionPicker.Pick` to sample the material and background.
+`mask.RunRGBA` computes alpha. I use the same CUDA worker to blend in the
+new hue. Go packs the result into a GIF.
 
-On a GeForce RTX 4070 Ti with driver 610.88, I measured 3.91 seconds
-across the 36 synthetic frames for picking, tracking and masking together.
-That includes the first call and excludes decoding, tinting and GIF
-encoding. The GIF plays at 10 frames per second. Live capture waits for
-each result, so a slow frame stretches the recording.
+The GIF plays at 10 frames per second. Live capture waits for each result,
+so a slow frame stretches the recording.
 
 ## Honest limits
 

@@ -4,15 +4,20 @@
 
 # go-mask
 
-Point at a part and give it a box. The picker samples the part and its background.
-The CUDA mask uses those colours to separate the part from its surroundings.
+![Three toy cars before and after I changed the blue Beetle to magenta](docs/car/before-after.png)
 
-[Follow one red LED from a bench photo to the final mask](docs/how-the-mask-works.md).
+I picked a point on the blue door and drew a box around the Beetle.
+The box caught a bit of the green car too. Fortunately, it's green.
 
-## Status
+[How I changed the paint and checked the mask](docs/car/README.md)
+· [How I separated two LEDs on a bench](docs/how-the-mask-works.md)
 
-The picker runs on the CPU. Masking and patch tracking share one NVIDIA GPU
-worker through `go-cudakit` and `gocudrv`. The caller owns the tracking history.
+CUDA is required. I use one NVIDIA GPU worker for masking, tracking and
+recolouring. The picker samples the material and the background in Go.
+
+```sh
+go run ./examples/recolour -image docs/car/toy-cars.jpg -point 1700,500 -hue 0.83 -out beetle.png
+```
 
 ## Pick a region and run a mask
 
